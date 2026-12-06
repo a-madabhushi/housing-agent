@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import random
 import subprocess
+import sys
 import time
 from datetime import datetime
 
@@ -22,8 +23,18 @@ def title_key(title: str) -> str:
 
 def notify(title: str, body: str) -> None:
     body = body.replace('"', "'")[:200]
-    subprocess.run(["osascript", "-e", f'display notification "{body}" with title "{title}" sound name "Glass"'],
-                   check=False, capture_output=True)
+    if sys.platform == "darwin":
+        subprocess.run(["osascript", "-e", f'display notification "{body}" with title "{title}" sound name "Glass"'],
+                       check=False, capture_output=True)
+    elif sys.platform == "win32":
+        t, b = title.replace("'", "''"), body.replace("'", "''")
+        ps = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] > $null;"
+              "$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+              f"$n = $x.GetElementsByTagName('text'); $n.Item(0).InnerText = '{t}'; $n.Item(1).InnerText = '{b}';"
+              "$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
+              "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+        subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                       check=False, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 class Agent:

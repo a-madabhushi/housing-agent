@@ -8,7 +8,7 @@
   draft KEY            show the message the model would send for one listing (sends nothing)
   login                open the bot's Chrome window to log in to WG-Gesucht once
   retry                re-queue failed listings
-  service install|uninstall|status   background service (launchd, survives reboots)
+  service install|uninstall|status   background service (launchd on macOS, Task Scheduler on Windows)
 """
 from __future__ import annotations
 
@@ -29,7 +29,43 @@ def show_rows(rows, limit=25):
         print(f"{r['status']:8} {r['km'] or '':>5} km  {r['summary'][:70]:70}  {r['url']}  {r['reason'][:50]}")
 
 
+def service_windows(action: str) -> None:
+    """Task Scheduler: start at log-on with no console window; the launcher restarts it if it exits."""
+    task = "homeward"
+    launcher = DATA / "homeward-service.cmd"
+    if action == "install":
+        DATA.mkdir(exist_ok=True)
+        python = ROOT / ".venv" / "Scripts" / "python.exe"
+        launcher.write_text(
+            "@echo off\r\n"
+            f'cd /d "{ROOT}"\r\n'
+            "set PYTHONUTF8=1\r\nset PYTHONUNBUFFERED=1\r\n"
+            ":loop\r\n"
+            f'"{python}" -m homeward run >> "{DATA}\\service.out.log" 2>> "{DATA}\\service.err.log"\r\n'
+            "timeout /t 30 /nobreak > nul\r\n"
+            "goto loop\r\n", encoding="utf-8")
+        vbs = DATA / "homeward-service.vbs"  # runs the .cmd without a console window
+        vbs.write_text(f'CreateObject("WScript.Shell").Run """{launcher}""", 0, False\r\n', encoding="utf-8")
+        subprocess.run(["schtasks", "/End", "/TN", task], capture_output=True)
+        subprocess.run(["schtasks", "/Create", "/F", "/TN", task, "/SC", "ONLOGON", "/RL", "LIMITED",
+                        "/TR", f'wscript.exe "{vbs}"'], check=True)
+        subprocess.run(["schtasks", "/Run", "/TN", task], check=True)
+        print(f"started; logs: {DATA}\\homeward.log  (stop with: homeward service uninstall)")
+    elif action == "uninstall":
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", task], capture_output=True)
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { "
+                        "($_.CommandLine -match 'homeward run' -or $_.CommandLine -match 'homeward-service\\.cmd') -and "
+                        "($_.Name -eq 'python.exe' -or $_.Name -eq 'cmd.exe') } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], capture_output=True)
+        print("stopped and removed")
+    else:
+        subprocess.run(["schtasks", "/Query", "/TN", task, "/V", "/FO", "LIST"])
+
+
 def service(action: str) -> None:
+    if sys.platform == "win32":
+        return service_windows(action)
     uid = os.getuid()
     if action == "install":
         python = ROOT / ".venv/bin/python"
@@ -75,7 +111,7 @@ def health() -> None:
     counts = {r["status"]: r["n"] for r in store.db.execute("select status, count(*) n from listings group by 1")}
     sent = sum(store.sent_today(s) for s in SOURCES)
     log, mark = DATA / "homeward.log", DATA / "health.offset"
-    lines = log.read_text().splitlines() if log.exists() else []
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines() if log.exists() else []
     start = int(mark.read_text()) if mark.exists() else max(0, len(lines) - 50)
     mark.write_text(str(len(lines)))
     events = [l for l in lines[start:] if any(k in l for k in ("REPLY", "ACCEPTED", "FAILED", "error", "failed", "waiting", "not logged in"))]

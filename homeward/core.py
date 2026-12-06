@@ -19,7 +19,7 @@ def load_config() -> dict:
     path = ROOT / "config.toml"
     if not path.exists():
         path = ROOT / "config.example.toml"
-    return tomllib.loads(path.read_text())
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 @dataclass
@@ -230,5 +230,5 @@ def log(msg: str) -> None:
     line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}"
     print(line, flush=True)
     DATA.mkdir(exist_ok=True)
-    with open(DATA / "homeward.log", "a") as f:
+    with open(DATA / "homeward.log", "a", encoding="utf-8") as f:
         f.write(line + "\n")

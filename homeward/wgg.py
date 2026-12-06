@@ -16,7 +16,18 @@ from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 from .core import DATA, Listing
 
 PROFILE = DATA / "browser"
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+def _find_chrome() -> str:
+    import os, shutil, sys
+    if sys.platform == "darwin":
+        return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if sys.platform == "win32":
+        for base in (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"), os.environ.get("LOCALAPPDATA")):
+            if base and os.path.exists(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")):
+                return os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")
+    return shutil.which("google-chrome") or shutil.which("chrome") or "chrome"
+
+
+CHROME = _find_chrome()
 PORT = 9333
 LOGIN_URL = "https://www.wg-gesucht.de/mein-wg-gesucht.html"
 
